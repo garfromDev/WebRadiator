@@ -7,6 +7,12 @@ from .logger_provider import logger
 test = os.getenv("RADIATOR_TEST_ENVIRONMENT", "").upper() == "TRUE"
 OUT_PLUS_WAVEFORM = 19
 OUT_MINUS_WAVEFORM = 12
+#Sur une diode de redressement, la barre (ou l'anneau peint à
+#  une extrémité du boîtier) indique toujours la cathode (le pôle négatif, noté K).
+#Comment la brancher ?
+# Sens du courant : Le courant électrique (sens conventionnel) entre par le côté sans barre 
+# (l'anode +) et ressort par le côté avec la barre (la cathode -).
+# donc GPIO 19 (HIGH) laisse passer lademi alternance positive et GPIO 12 laisse passer la demi alternance négative
 
 if not test:
     import RPi.GPIO as GPIO
