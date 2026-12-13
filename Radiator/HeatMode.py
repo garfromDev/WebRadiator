@@ -5,7 +5,7 @@ import subprocess
 from .logger_provider import logger
 
 test = os.getenv("RADIATOR_TEST_ENVIRONMENT", "").upper() == "TRUE"
-OUT_PLUS_WAVEFORM = 19
+OUT_PLUS_WAVEFORM = 26
 OUT_MINUS_WAVEFORM = 12
 
 if not test:
