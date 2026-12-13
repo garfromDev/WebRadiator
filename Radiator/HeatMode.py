@@ -1,12 +1,25 @@
 # -*- coding: utf-8 -*-
+import argparse
 import os
 import re
 import subprocess
+import time
 from .logger_provider import logger
 
 test = os.getenv("RADIATOR_TEST_ENVIRONMENT", "").upper() == "TRUE"
-OUT_PLUS_WAVEFORM = 26
+OUT_PLUS_WAVEFORM = 26 # sortie 19 ne marche plus, on utilise 26 à la place
 OUT_MINUS_WAVEFORM = 12
+#Sur une diode de redressement, la barre (ou l'anneau peint à
+#  une extrémité du boîtier) indique toujours la cathode (le pôle négatif, noté K).
+#Comment la brancher ?
+# Sens du courant : Le courant électrique (sens conventionnel) entre par le côté sans barre 
+# (l'anode +) et ressort par le côté avec la barre (la cathode -).
+# donc GPIO 19 (HIGH) laisse passer lademi alternance positive et GPIO 12 laisse passer la demi alternance négative
+
+# Confort : aucun signal (0 V entre fil pilote et neutre).
+# Éco (environ -3 à -4 °C) : sinusoïde complète 230 V.
+# Hors-gel (environ 7 °C) : alternance négative de la sinusoïde.
+# Arrêt : alternance positive de la sinusoïde.
 
 if not test:
     import RPi.GPIO as GPIO
@@ -171,9 +184,21 @@ class HeatMode(object):
             self._setOutputs(plus=GPIO.HIGH, minus=GPIO.HIGH)
 
 
-if __name__ == '__main__':
+def main(mode=None):
     if test:
-        raise RuntimeError("La lecture du mode actuel nécessite les GPIO.")
+        raise RuntimeError("Cette commande nécessite les GPIO.")
+
+    mode_setters = {
+        "CONFORT": "set_confort_mode",
+        "ECO": "set_eco_mode",
+        "OFF": "set_hors_gel",
+    }
+
+    normalized_mode = None
+    if mode is not None:
+        normalized_mode = mode.strip().upper()
+        if normalized_mode not in mode_setters:
+            raise ValueError("Mode inconnu %r. Choix possibles : CONFORT, ECO, OFF." % mode)
 
     def read_output_state(pin):
         output = subprocess.check_output(
@@ -186,17 +211,44 @@ if __name__ == '__main__':
                                (pin, output.strip()))
         return GPIO.HIGH if match.group(1) == "hi" else GPIO.LOW
 
+    if normalized_mode is not None:
+        heater = HeatMode()
+        getattr(heater, mode_setters[normalized_mode])()
+
     plus_state = read_output_state(OUT_PLUS_WAVEFORM)
     minus_state = read_output_state(OUT_MINUS_WAVEFORM)
 
     if plus_state == GPIO.LOW and minus_state == GPIO.LOW:
-        mode = "Confort"
+        current_mode = "Confort"
     elif plus_state == GPIO.HIGH and minus_state == GPIO.HIGH:
-        mode = "Éco"
+        current_mode = "Éco"
     elif plus_state == GPIO.LOW and minus_state == GPIO.HIGH:
-        mode = "Hors gel"
+        current_mode = "Hors gel"
     else:
-        mode = "Commande non reconnue"
+        current_mode = "Commande non reconnue"
 
-    print("Mode actuel du chauffage : %s (plus=%s, moins=%s)" %
-          (mode, plus_state, minus_state))
+    plus_level = "HIGH" if plus_state == GPIO.HIGH else "LOW"
+    minus_level = "HIGH" if minus_state == GPIO.HIGH else "LOW"
+    print("État des sorties : GPIO%d (plus)=%s, GPIO%d (moins)=%s — %s" %
+          (OUT_PLUS_WAVEFORM, plus_level, OUT_MINUS_WAVEFORM, minus_level, current_mode))
+
+    if normalized_mode is not None:
+        print("Mode %s maintenu temporairement; Ctrl+C pour terminer le test." %
+              normalized_mode)
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            print("Fin du test; les sorties ne sont pas réinitialisées.")
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description="Lire ou appliquer le mode du chauffage.")
+    parser.add_argument(
+        "mode",
+        nargs="?",
+        type=lambda value: value.strip().upper(),
+        choices=("CONFORT", "ECO", "OFF"),
+        help="mode à appliquer temporairement (CONFORT, ECO ou OFF)",
+    )
+    main(parser.parse_args().mode)
